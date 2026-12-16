@@ -2,6 +2,8 @@
 
 ChamaLedger is a treasurer-controlled ledger prototype. Imported M-Pesa messages and WhatsApp notes are evidence and suggestions; only a treasurer's explicit save action creates a ledger entry. Records persist in SQLite, and voided entries remain in the audit trail.
 
+[Read the one-page product brief](docs/chamaledger-brief.pdf).
+
 ## Run locally
 
 Requirements: Node.js 20+ and Python 3.10+.
@@ -41,5 +43,3 @@ python -m unittest discover -s tests
 ```
 
 No real personal data should be entered into this prototype. It does not include login, Daraja, interest calculation, or loan approval.
-
-# ChamaLedger
