@@ -34,6 +34,10 @@ Groq requests use the OpenAI-compatible chat completions endpoint with non-strea
 
 Open the Vite URL shown in the frontend terminal, normally `http://localhost:5173`. Use the Dashboard, Accounting, and Ledger tabs to review saved data. Load synthetic sample data from the Inbox section. The SQLite database is `backend/chamaledger.sqlite3` by default; set `CHAMALEDGER_DB_PATH` to use another location.
 
+## Deploy to Vercel
+
+Import the repository into Vercel and deploy with the included `vercel.json`. A new Vercel instance initializes SQLite in `/tmp` and loads the synthetic sample records automatically, so the dashboard is populated on first visit. Vercel's filesystem is temporary and instance-local; edits made to the demo ledger are not durable across cold starts or separate instances. Use a persistent database service before storing real or long-lived records.
+
 ## Tests
 
 Run the domain tests with the standard library:

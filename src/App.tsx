@@ -1,6 +1,6 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 
-const API = 'http://localhost:8000';
+const API = import.meta.env.DEV ? 'http://localhost:8000' : '';
 const ENTRY_TYPES = ['Contribution', 'Loan repayment', 'Loan given', 'Fine', 'Other'];
 
 type Member = {

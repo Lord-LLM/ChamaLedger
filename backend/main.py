@@ -51,7 +51,12 @@ def load_backend_environment() -> None:
 load_backend_environment()
 
 DATABASE_PATH = Path(
-    os.environ.get("CHAMALEDGER_DB_PATH", str(Path(__file__).with_name("chamaledger.sqlite3")))
+    os.environ.get(
+        "CHAMALEDGER_DB_PATH",
+        "/tmp/chamaledger.sqlite3"
+        if os.environ.get("VERCEL") == "1"
+        else str(Path(__file__).with_name("chamaledger.sqlite3")),
+    )
 )
 
 app = FastAPI(title="ChamaLedger API")
@@ -346,6 +351,11 @@ def load_sample_data() -> dict[str, int]:
 
 
 initialize_database()
+if os.environ.get("VERCEL") == "1":
+    with connect_database() as connection:
+        has_members = connection.execute("SELECT 1 FROM members LIMIT 1").fetchone()
+    if not has_members:
+        load_sample_data()
 
 _insight_cache: dict[str, dict[str, object]] = {}
 _groq_last_error = "No Groq request has been made yet"
