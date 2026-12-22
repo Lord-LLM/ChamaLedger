@@ -136,7 +136,7 @@ def validate_insight_reply(reply: Any, facts: dict[str, Any]) -> dict[str, Any]:
     if len(insights) > 4 or len(actions) > 3:
         raise ValueError("Insight response exceeds item limits")
     if not _contains_only_fact_numbers(headline, _fact_numbers(facts)):
-        raise ValueError("Insight headline includes unsupported numbers")
+        headline = fallback_insight(facts)["headline"]
     valid_insights = []
     for item in insights:
         if not isinstance(item, dict) or set(item) != {"text", "severity"}:

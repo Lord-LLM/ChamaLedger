@@ -1,9 +1,11 @@
 import json
 import hashlib
+import logging
 import math
 import os
 import re
 import sqlite3
+import socket
 import uuid
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone
@@ -11,6 +13,7 @@ from pathlib import Path
 from typing import Iterator, Literal
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
+from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -25,6 +28,46 @@ from backend.domain import (
 )
 
 GROQ_CHAT_COMPLETIONS_URL = "https://api.groq.com/openai/v1/chat/completions"
+logger = logging.getLogger(__name__)
+NAIROBI_TIMEZONE = ZoneInfo("Africa/Nairobi")
+
+
+def today_nairobi() -> date:
+    return datetime.now(NAIROBI_TIMEZONE).date()
+
+
+def parse_mpesa_date(value: str) -> str:
+    match = re.fullmatch(r"(\d{1,2})/(\d{1,2})/(\d{2})", value)
+    if not match:
+        raise ValueError("Invalid M-Pesa date format")
+    day, month, year = (int(part) for part in match.groups())
+    return date(2000 + year, month, day).isoformat()
+
+
+def groq_error_message(error: Exception) -> str:
+    if isinstance(error, HTTPError):
+        body = error.read(200).decode("utf-8", errors="replace")[:200]
+        api_key = os.environ.get("GROQ_API_KEY", "").strip()
+        if api_key:
+            body = body.replace(api_key, "[redacted]")
+        return f"Groq returned HTTP {error.code}: {body}"
+    if isinstance(error, RuntimeError) and str(error) == "GROQ_API_KEY is not configured":
+        return "Groq API key is not configured"
+    if isinstance(error, (TimeoutError, socket.timeout)) or (
+        isinstance(error, URLError) and isinstance(error.reason, (TimeoutError, socket.timeout))
+    ):
+        return "Groq request timed out"
+    if isinstance(error, (ValueError, KeyError, TypeError, IndexError)):
+        return "Groq returned an invalid model response"
+    if isinstance(error, URLError):
+        return "Groq service could not be reached"
+    return f"Groq request failed ({type(error).__name__})"
+
+
+def log_groq_fallback(context: str, error: Exception) -> str:
+    message = groq_error_message(error)
+    logger.warning("%s: %s; using the rule-based fallback", context, message)
+    return message
 
 
 def load_backend_environment() -> None:
@@ -156,6 +199,18 @@ def initialize_database() -> None:
             """UPDATE ledger_entries SET period_month = substr(date, 1, 7)
             WHERE period_month IS NULL"""
         )
+        for row in connection.execute(
+            """SELECT id, parsed_date FROM inbox_items
+            WHERE source = 'mpesa' AND parsed_date LIKE '%/%'"""
+        ):
+            try:
+                iso_date = parse_mpesa_date(str(row["parsed_date"]))
+            except ValueError:
+                iso_date = None
+            connection.execute(
+                "UPDATE inbox_items SET parsed_date = ? WHERE id = ?",
+                (iso_date, row["id"]),
+            )
 
 
 def storage_summary() -> dict[str, int]:
@@ -215,7 +270,7 @@ def load_sample_data() -> dict[str, int]:
         (0, 0, 2000, 2000, 2000, 2000),
         (2000, 2000, 0, 0, 0, 0),
     )
-    today = date.today()
+    today = today_nairobi()
     joined_date = shifted_month(today.year, today.month, -5).isoformat()
     created_at = datetime.now(timezone.utc).isoformat()
 
@@ -421,6 +476,8 @@ def call_groq_json(
         headers={
             "Authorization": f"Bearer {api_key}",
             "Content-Type": "application/json",
+            "User-Agent": "ChamaLedger/1.0",
+            "Accept": "application/json",
         },
         method="POST",
     )
@@ -461,13 +518,10 @@ def parse_with_groq(message: str) -> ParsedEntry:
 
     parsed_date = result["date"]
     if parsed_date is not None:
-        date_match = re.fullmatch(r"(\d{1,2})/(\d{1,2})/(\d{2})", parsed_date)
-        if not date_match:
-            raise ValueError("Groq returned an invalid date format")
-        day, month, year = (int(part) for part in date_match.groups())
-        if not 1 <= day <= 31 or not 1 <= month <= 12:
-            raise ValueError("Groq returned an invalid date")
-        parsed_date = f"{day:02d}/{month:02d}/{year:02d}"
+        try:
+            parsed_date = parse_mpesa_date(parsed_date)
+        except ValueError as error:
+            raise ValueError("Groq returned an invalid date") from error
 
     mpesa_code = result["mpesa_code"]
     if mpesa_code is not None:
@@ -512,9 +566,10 @@ def parse_received_message(message: str, *, ai_unavailable: bool = False) -> Par
 
     date = None
     if date_match:
-        day, month, year = (int(part) for part in date_match.groups())
-        if 1 <= day <= 31 and 1 <= month <= 12:
-            date = f"{day:02d}/{month:02d}/{year:02d}"
+        try:
+            date = parse_mpesa_date("/".join(date_match.groups()))
+        except ValueError:
+            pass
 
     payer_name = payer_match.group(1).strip() if payer_match else None
     payer_phone = payer_match.group(2) if payer_match else None
@@ -539,7 +594,8 @@ def parse_received_message(message: str, *, ai_unavailable: bool = False) -> Par
 def parse_mpesa(request: ParseRequest) -> ParsedEntry:
     try:
         return parse_with_groq(request.message)
-    except Exception:
+    except Exception as error:
+        log_groq_fallback("M-Pesa parsing failed", error)
         return parse_received_message(request.message, ai_unavailable=True)
 
 
@@ -756,7 +812,8 @@ def insert_inbox_item(request: InboxImportRequest) -> dict[str, object]:
             }
             payer_name = parsed.payer_name
             ai_unavailable = False
-        except Exception:
+        except Exception as error:
+            log_groq_fallback("M-Pesa inbox parsing failed", error)
             parsed = parse_received_message(request.raw_text, ai_unavailable=True)
             parsed_fields = {
                 "parsed_amount": parsed.amount_kes,
@@ -787,7 +844,8 @@ def insert_inbox_item(request: InboxImportRequest) -> dict[str, object]:
         try:
             parsed_fields = parse_whatsapp_with_groq(request.raw_text)
             ai_unavailable = False
-        except Exception:
+        except Exception as error:
+            log_groq_fallback("WhatsApp inbox parsing failed", error)
             parsed_fields = parse_whatsapp_rules(request.raw_text)
             ai_unavailable = True
 
@@ -833,7 +891,7 @@ def member_stats() -> list[dict[str, object]]:
     entries = [entry for entry in all_ledger_entries() if not entry["is_voided"]]
     rules = current_rules()
     evidence_by_id = {item["id"]: item for item in inbox_evidence()}
-    today = date.today()
+    today = today_nairobi()
     output = []
     for member in members:
         member_entries = [entry for entry in entries if entry["member_id"] == member["id"]]
@@ -894,13 +952,13 @@ def member_stats() -> list[dict[str, object]]:
 def dashboard_data(period: str) -> dict[str, object]:
     members = member_stats()
     ledger = [entry for entry in all_ledger_entries() if not entry["is_voided"]]
-    current_month = date.today().strftime("%Y-%m")
+    current_month = today_nairobi().strftime("%Y-%m")
     selected = [entry for entry in ledger if period == "all" or entry.get("period_month") == current_month]
     actual_collected = sum(float(entry["amount_kes"]) for entry in selected if entry["type"] == "Contribution")
     rules = current_rules()
     monthly_due = float(rules["monthly_contribution"])
     if period == "all":
-        today = date.today()
+        today = today_nairobi()
         expected_months = sum(
             max(
                 0,
@@ -917,7 +975,7 @@ def dashboard_data(period: str) -> dict[str, object]:
     unpaid_fines = sum(float(entry["amount_kes"]) for entry in selected if entry["type"] == "Fine")
     collected = min(actual_collected, expected)
     unpaid_contributions = max(0.0, expected - collected)
-    today = date.today()
+    today = today_nairobi()
     current_due_date = date(today.year, today.month, min(int(rules["due_day"]), 28))
     is_past_grace = today > current_due_date + timedelta(days=int(rules["grace_days"]))
     pending = 0.0 if period == "all" or is_past_grace else unpaid_contributions
@@ -1095,7 +1153,7 @@ def create_member(request: MemberRequest) -> dict[str, str]:
     with connect_database() as connection:
         connection.execute(
             "INSERT INTO members (id, name, phone, joined_date, active) VALUES (?, ?, ?, ?, ?)",
-            (member_id, request.name.strip(), request.phone.strip(), request.joined_date or date.today().isoformat(), int(request.active)),
+            (member_id, request.name.strip(), request.phone.strip(), request.joined_date or today_nairobi().isoformat(), int(request.active)),
         )
     return {"id": member_id}
 
@@ -1105,7 +1163,7 @@ def update_member(member_id: str, request: MemberRequest) -> dict[str, bool]:
     with connect_database() as connection:
         result = connection.execute(
             "UPDATE members SET name = ?, phone = ?, joined_date = ?, active = ? WHERE id = ?",
-            (request.name.strip(), request.phone.strip(), request.joined_date or date.today().isoformat(), int(request.active), member_id),
+            (request.name.strip(), request.phone.strip(), request.joined_date or today_nairobi().isoformat(), int(request.active), member_id),
         )
     if result.rowcount == 0:
         raise HTTPException(status_code=404, detail="Member not found")
@@ -1169,19 +1227,8 @@ def get_insight(refresh: bool = False) -> dict[str, object]:
         )
         insight = validate_insight_reply(reply, facts)
         _groq_last_error = ""
-    except HTTPError as error:
-        _groq_last_error = f"Groq request rejected with HTTP {error.code}"
-        insight = fallback_insight(facts)
-        ai_unavailable = True
-    except URLError:
-        _groq_last_error = "Groq could not be reached within the timeout"
-        insight = fallback_insight(facts)
-        ai_unavailable = True
-    except Exception:
-        _groq_last_error = (
-            "Groq rejected the credentials or model permissions (HTTP 403). "
-            "Create a new key and verify openai/gpt-oss-120b is allowed."
-        )
+    except Exception as error:
+        _groq_last_error = log_groq_fallback("Groq insight request failed", error)
         insight = fallback_insight(facts)
         ai_unavailable = True
 

@@ -1,9 +1,11 @@
+import io
+import json
 import os
 import tempfile
 import unittest
-from datetime import date
 from pathlib import Path
-from unittest.mock import patch
+from urllib.error import HTTPError
+from unittest.mock import Mock, patch
 
 os.environ.setdefault("GROQ_API_KEY", "")
 
@@ -60,6 +62,66 @@ class DomainTests(unittest.TestCase):
         self.assertEqual(len(result["insights"]), 1)
         self.assertEqual(result["insights"][0]["severity"], "watch")
 
+    def test_invalid_headline_uses_rule_based_headline_without_discarding_content(self):
+        reply = {
+            "headline": "999 members paid.",
+            "insights": [{"text": "A member needs a follow-up.", "severity": "watch"}],
+            "suggested_actions": ["Review the ledger with the member."],
+        }
+        facts = {"member_count": 2, "members_behind_count": 0}
+        result = validate_insight_reply(reply, facts)
+        self.assertEqual(
+            result["headline"], "No outstanding contribution balances are recorded."
+        )
+        self.assertEqual(result["insights"], reply["insights"])
+        self.assertEqual(result["suggested_actions"], reply["suggested_actions"])
+
+    def test_mpesa_regex_parser_stores_iso_dates_and_rejects_impossible_dates(self):
+        valid = main.parse_received_message(
+            "ABC12345 Confirmed. You have received Ksh100.00 from Amina "
+            "0712345678 on 10/12/26 at 3:45 PM."
+        )
+        invalid = main.parse_received_message(
+            "ABC12345 Confirmed. You have received Ksh100.00 from Amina "
+            "0712345678 on 31/02/26 at 3:45 PM."
+        )
+        self.assertEqual(valid.date, "2026-12-10")
+        self.assertIsNone(invalid.date)
+
+    def test_mpesa_groq_parser_stores_iso_dates(self):
+        groq_result = {
+            "mpesa_code": "ABC12345",
+            "amount_kes": 100,
+            "payer_name": "Amina Tester",
+            "payer_phone": "0712345678",
+            "date": "10/12/26",
+        }
+        with patch.object(main, "call_groq_json", return_value=groq_result):
+            self.assertEqual(main.parse_with_groq("payment").date, "2026-12-10")
+        impossible_date = {**groq_result, "date": "31/02/26"}
+        with patch.object(main, "call_groq_json", return_value=impossible_date):
+            with self.assertRaisesRegex(ValueError, "invalid date"):
+                main.parse_with_groq("payment")
+
+    def test_groq_request_includes_json_user_agent_headers(self):
+        response = Mock()
+        response.read.return_value = json.dumps(
+            {"choices": [{"message": {"content": "{}"}}]}
+        ).encode()
+        opener = patch.object(main, "urlopen")
+        with patch.dict(os.environ, {"GROQ_API_KEY": "test-key"}), opener as urlopen:
+            urlopen.return_value.__enter__.return_value = response
+            main.call_groq_json(
+                model="test-model",
+                schema_name="test",
+                schema={"type": "object"},
+                system_prompt="",
+                user_prompt="",
+            )
+        request = urlopen.call_args.args[0]
+        self.assertEqual(request.get_header("User-agent"), "ChamaLedger/1.0")
+        self.assertEqual(request.get_header("Accept"), "application/json")
+
     def test_insight_schema_is_strict_and_requires_every_property(self):
         self.assertFalse(INSIGHT_SCHEMA["additionalProperties"])
         self.assertEqual(set(INSIGHT_SCHEMA["required"]), set(INSIGHT_SCHEMA["properties"]))
@@ -115,6 +177,30 @@ class ApiWorkflowTests(unittest.TestCase):
         self.assertFalse(first.json()["already_imported"])
         self.assertTrue(second.json()["already_imported"])
 
+    def test_insight_reports_each_groq_failure_category(self):
+        http_error = HTTPError(
+            main.GROQ_CHAT_COMPLETIONS_URL,
+            403,
+            "Forbidden",
+            hdrs=None,
+            fp=io.BytesIO(b'{"error":"Cloudflare blocked this request"}'),
+        )
+        failures = (
+            (RuntimeError("GROQ_API_KEY is not configured"), "Groq API key is not configured"),
+            (
+                http_error,
+                'Groq returned HTTP 403: {"error":"Cloudflare blocked this request"}',
+            ),
+            (TimeoutError("timed out"), "Groq request timed out"),
+            (ValueError("invalid response"), "Groq returned an invalid model response"),
+        )
+        for error, expected in failures:
+            with self.subTest(expected=expected):
+                with patch.object(main, "call_groq_json", side_effect=error):
+                    response = self.client.get("/api/insight?refresh=true")
+                self.assertEqual(response.status_code, 200, response.text)
+                self.assertEqual(response.json()["ai_error"], expected)
+
     def test_exact_message_without_code_is_also_rejected(self):
         message = "Payment received, but the confirmation code is missing."
         first = self.client.post(
@@ -149,7 +235,7 @@ class ApiWorkflowTests(unittest.TestCase):
         self.assertEqual(len(self.client.get("/api/state").json()["ledger"]), 1)
 
     def test_dashboard_groups_collections_by_period_month(self):
-        today = date.today()
+        today = main.today_nairobi()
         current_month = today.strftime("%Y-%m")
         previous_month = main.shifted_month(today.year, today.month, -1).strftime("%Y-%m")
         joined_date = main.shifted_month(today.year, today.month, -2).isoformat()
@@ -196,6 +282,57 @@ class ApiWorkflowTests(unittest.TestCase):
         self.assertEqual(member["verified_count"], 1)
         self.assertEqual(member["payment_count"], 1)
         self.assertEqual(member["verified_percent"], 100)
+
+    def test_mpesa_import_matches_whatsapp_note_and_state_returns_iso_dates(self):
+        self.create_member()
+        mpesa = self.client.post(
+            "/api/inbox/import",
+            json={
+                "raw_text": (
+                    "MATCH1234 Confirmed. You have received Ksh500.00 from "
+                    "Amina Tester 0712345678 on 10/12/26 at 3:45 PM."
+                ),
+                "source": "mpesa",
+            },
+        ).json()["item"]
+        whatsapp = self.client.post(
+            "/api/inbox/import",
+            json={
+                "raw_text": "Amina Tester paid KSh500 on 10/12/26",
+                "source": "whatsapp",
+            },
+        ).json()["item"]
+        state = self.client.get("/api/state")
+        self.assertEqual(state.status_code, 200, state.text)
+        self.assertEqual(mpesa["parsed_date"], "2026-12-10")
+        whatsapp_state_item = next(
+            item for item in state.json()["inbox"] if item["id"] == whatsapp["id"]
+        )
+        self.assertEqual(whatsapp_state_item["parsed_date"], "2026-12-10")
+        self.assertIn(mpesa["id"], whatsapp_state_item["possible_matches"])
+
+    def test_initialize_database_migrates_legacy_mpesa_dates(self):
+        with main.connect_database() as connection:
+            connection.execute(
+                """INSERT INTO inbox_items
+                (id, raw_text, source, parsed_date, created_at)
+                VALUES ('legacy-date', '', 'mpesa', '10/12/26', 'now')"""
+            )
+            connection.execute(
+                """INSERT INTO inbox_items
+                (id, raw_text, source, parsed_date, created_at)
+                VALUES ('legacy-invalid-date', '', 'mpesa', '31/02/26', 'now')"""
+            )
+        main.initialize_database()
+        with main.connect_database() as connection:
+            migrated = connection.execute(
+                "SELECT parsed_date FROM inbox_items WHERE id = 'legacy-date'"
+            ).fetchone()[0]
+            invalid = connection.execute(
+                "SELECT parsed_date FROM inbox_items WHERE id = 'legacy-invalid-date'"
+            ).fetchone()[0]
+        self.assertEqual(migrated, "2026-12-10")
+        self.assertIsNone(invalid)
 
 
 if __name__ == "__main__":
