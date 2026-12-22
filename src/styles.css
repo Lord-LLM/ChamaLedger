@@ -337,9 +337,46 @@ textarea { margin-top: 2px; }
 .analytics-loading, .analytics-error { margin-top: 16px; }
 .analytics-loading { color: var(--text-muted); font-size: 13px; }
 .analytics-error { color: #f4d57d; font-size: 12px; }
+.weekly-brief { margin-top: 16px; padding-top: 13px; border-top: 1px solid var(--border); }
+.weekly-brief h3 { margin: 0 0 9px; color: var(--accent); font-size: 11px; }
+.weekly-brief p, .weekly-brief > strong { color: var(--text-muted); font-size: 11px; line-height: 1.5; }
+.weekly-brief p { margin: 6px 0; }
+.weekly-brief p strong { color: var(--text); }
+.weekly-brief ol { display: grid; gap: 5px; margin: 7px 0 0; padding-left: 18px; color: var(--text); font-size: 11px; line-height: 1.45; }
+.assistant-tools { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; margin-top: 16px; }
+.assistant-card { min-width: 0; padding: 20px; }
+.assistant-card .panel-heading { align-items: center; margin-bottom: 12px; }
+.assistant-card .panel-heading .eyebrow { margin-bottom: 6px; }
+.meeting-brief { max-height: 330px; overflow: auto; margin: 0; padding: 13px; border: 1px solid var(--border); border-radius: 8px; color: var(--text); background: #201d1b; font: 11px/1.6 ui-monospace, SFMono-Regular, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ask-form { display: grid; gap: 8px; }
+.ask-form label { color: var(--text-muted); font-size: 12px; }
+.ask-form textarea { min-height: 80px; margin: 0; resize: vertical; }
+.ask-submit { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.ask-submit small { color: var(--text-muted); font-size: 10px; }
+.ask-submit .primary-button { min-height: 40px; }
+.ask-answer { margin-top: 14px; padding: 12px; border-left: 3px solid var(--success); border-radius: 4px; background: var(--surface); }
+.ask-answer.not-covered { border-left-color: var(--warning); }
+.ask-answer p { margin: 0; font-size: 12px; line-height: 1.55; }
+.ask-answer small { display: block; margin-top: 7px; color: var(--text-muted); font-size: 10px; }
+.reminder-preferences { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.reminder-preferences label { display: grid; gap: 6px; color: var(--text-muted); font-size: 11px; }
+.reminders-card .field-note { line-height: 1.5; }
+.reminder-list { display: grid; gap: 12px; }
+.reminder-item { min-width: 0; padding: 13px; border: 1px solid var(--border); border-radius: 9px; background: rgba(32, 29, 27, .7); }
+.reminder-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+.reminder-heading > div { display: grid; gap: 4px; }
+.reminder-heading strong { font-size: 12px; }
+.reminder-heading small { color: var(--text-muted); font-size: 10px; line-height: 1.5; overflow-wrap: anywhere; }
+.reminder-item textarea { min-height: 80px; margin: 0; font-size: 12px; }
+.reminder-actions { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 9px; }
+.reminder-actions .secondary-button { min-height: 36px; padding: 0 11px; font-size: 10px; }
+.reminder-actions a { display: inline-flex; align-items: center; text-decoration: none; }
+.reminder-actions button:disabled { opacity: .5; cursor: not-allowed; }
 
 @media (min-width: 761px) {
   .analytics-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+  .assistant-tools { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+  .reminders-card { grid-column: 1 / -1; }
 }
 
 @media (min-width: 1060px) {
@@ -362,6 +399,7 @@ textarea { margin-top: 2px; }
   .view-heading h1 { font-size: 30px; }
   .dashboard-grid, .account-layout, .settings-grid { grid-template-columns: 1fr; }
   .analytics-card { padding: 18px; }
+  .assistant-card { padding: 18px; }
   .kpi-card { min-height: 108px; padding: 14px; }
   .kpi-card strong { font-size: 19px; }
   .account-segment { width: 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border-radius: 9px; }

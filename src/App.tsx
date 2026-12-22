@@ -146,12 +146,30 @@ type Insight = {
   headline: string;
   insights: { text: string; severity: 'info' | 'watch' | 'urgent' }[];
   suggested_actions: string[];
+  weekly_briefing: {
+    what_changed: string;
+    biggest_risk: string;
+    actions: string[];
+  };
+  meeting_brief: string;
   ai_unavailable: boolean;
   ai_source?: 'groq' | 'basic_rules';
   ai_model?: string;
   ai_error?: string;
   disclaimer: string;
   cached: boolean;
+};
+
+type Reminder = {
+  member_id: string;
+  member_name: string;
+  phone: string;
+  amount_kes: number;
+  amount_text: string;
+  months: string[];
+  language: 'en' | 'sw';
+  tone: 'friendly' | 'firm';
+  draft: string;
 };
 
 type InboxDraft = {
@@ -212,6 +230,20 @@ function shortMonth(value: string) {
   return new Intl.DateTimeFormat('en-KE', { month: 'short' }).format(new Date(`${value}-01T00:00:00`));
 }
 
+function whatsAppUrl(phone: string, message: string) {
+  const digits = phone.replace(/\D/g, '');
+  const number = digits.startsWith('0')
+    ? `254${digits.slice(1)}`
+    : digits.startsWith('254')
+      ? digits
+      : digits.length === 9
+        ? `254${digits}`
+        : digits;
+  return /^254[17]\d{8}$/.test(number)
+    ? `https://wa.me/${number}?text=${encodeURIComponent(message)}`
+    : '';
+}
+
 function TrendChart({ trend }: { trend: Analytics['trend'] }) {
   const maxValue = Math.max(1, ...trend.flatMap((item) => [item.expected_kes, item.collected_kes]));
   const points = trend.map((item, index) => ({
@@ -268,6 +300,17 @@ function App() {
   const [insight, setInsight] = useState<Insight | null>(null);
   const [insightLoading, setInsightLoading] = useState(false);
   const [insightError, setInsightError] = useState('');
+  const [reminders, setReminders] = useState<Reminder[]>([]);
+  const [reminderTexts, setReminderTexts] = useState<Record<string, string>>({});
+  const [editingReminders, setEditingReminders] = useState<Record<string, boolean>>({});
+  const [reminderLanguage, setReminderLanguage] = useState<'en' | 'sw'>('en');
+  const [reminderTone, setReminderTone] = useState<'friendly' | 'firm'>('friendly');
+  const [reminderBusyId, setReminderBusyId] = useState('');
+  const [reminderError, setReminderError] = useState('');
+  const [askQuestion, setAskQuestion] = useState('');
+  const [askAnswer, setAskAnswer] = useState<{ answer: string; covered: boolean; ai_unavailable: boolean } | null>(null);
+  const [askLoading, setAskLoading] = useState(false);
+  const [askError, setAskError] = useState('');
   const [selectedMemberId, setSelectedMemberId] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -352,10 +395,32 @@ function App() {
     }
   }
 
+  async function loadReminders(language = reminderLanguage, tone = reminderTone) {
+    setReminderError('');
+    try {
+      const result = await api<{ drafts: Reminder[] }>(
+        `/api/reminders?language=${language}&tone=${tone}`,
+      );
+      const previousTemplates = new Map(reminders.map((item) => [item.member_id, item.draft]));
+      setReminders(result.drafts);
+      setReminderTexts((previous) => Object.fromEntries(
+        result.drafts.map((reminder) => [
+          reminder.member_id,
+          previousTemplates.get(reminder.member_id) === reminder.draft
+            ? previous[reminder.member_id] ?? reminder.draft
+            : reminder.draft,
+        ]),
+      ));
+    } catch (requestError) {
+      setReminderError(requestError instanceof Error ? requestError.message : 'Unable to load reminder drafts.');
+    }
+  }
+
   async function refreshAll() {
     setError('');
     void loadAnalytics();
     void loadInsight();
+    void loadReminders();
     try {
       await Promise.all([loadState(), loadDashboard(period)]);
     } catch (requestError) {
@@ -389,6 +454,53 @@ function App() {
       setError(requestError instanceof Error ? requestError.message : 'The request could not be completed.');
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function rewordReminder(reminder: Reminder) {
+    setReminderBusyId(reminder.member_id);
+    setReminderError('');
+    try {
+      const result = await api<{ draft: string; ai_error?: string }>(
+        `/api/reminders/${reminder.member_id}/reword`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ language: reminderLanguage, tone: reminderTone }),
+        },
+      );
+      setReminderTexts((current) => ({ ...current, [reminder.member_id]: result.draft }));
+      if (result.ai_error) setReminderError(result.ai_error);
+    } catch (requestError) {
+      setReminderError(requestError instanceof Error ? requestError.message : 'Unable to reword this reminder.');
+    } finally {
+      setReminderBusyId('');
+    }
+  }
+
+  async function askChama(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setAskLoading(true);
+    setAskError('');
+    setAskAnswer(null);
+    try {
+      setAskAnswer(await api<{ answer: string; covered: boolean; ai_unavailable: boolean }>('/api/ask', {
+        method: 'POST',
+        body: JSON.stringify({ question: askQuestion }),
+      }));
+    } catch (requestError) {
+      setAskError(requestError instanceof Error ? requestError.message : 'Unable to answer this question.');
+    } finally {
+      setAskLoading(false);
+    }
+  }
+
+  async function copyText(value: string, label: string) {
+    try {
+      await navigator.clipboard.writeText(value);
+      setNotice(`${label} copied.`);
+      setError('');
+    } catch {
+      setError(`Unable to copy the ${label.toLowerCase()}.`);
     }
   }
 
@@ -642,6 +754,13 @@ function App() {
               <p className="insight-headline">{insight.headline}</p>
               {insight.insights.map((item, index) => <p className={`insight-line severity-${item.severity}`} key={`${index}-${item.text}`}>{item.text}</p>)}
               {insight.suggested_actions.length > 0 && <ul className="action-list">{insight.suggested_actions.map((item) => <li key={item}>{item}</li>)}</ul>}
+              <section className="weekly-brief" aria-label="Weekly briefing">
+                <h3>Weekly briefing</h3>
+                <p><strong>What changed:</strong> {insight.weekly_briefing.what_changed}</p>
+                <p><strong>Biggest risk:</strong> {insight.weekly_briefing.biggest_risk}</p>
+                <strong>Three actions</strong>
+                <ol>{insight.weekly_briefing.actions.map((action) => <li key={action}>{action}</li>)}</ol>
+              </section>
               {insight.ai_error && <p className="insight-error">Why the basic fallback is active: {insight.ai_error}</p>}
               <p className="insight-disclaimer">{insight.ai_unavailable && <span className="fallback-tag">AI unavailable, using basic rules</span>} {insight.disclaimer}</p>
             </> : <p className="empty-copy">{insightLoading ? 'Loading insight…' : 'No insight available.'}</p>}
@@ -720,6 +839,66 @@ function App() {
             </div>
           </article>
         </section>}
+        <section className="assistant-tools" aria-label="Treasurer assistant tools">
+          <article className="panel assistant-card">
+            <div className="panel-heading"><div><p className="eyebrow">MEETING PREPARATION</p><h2>Meeting brief</h2></div><button className="secondary-button" type="button" disabled={!insight?.meeting_brief} onClick={() => void copyText(insight?.meeting_brief ?? '', 'Meeting brief')}>Copy brief</button></div>
+            <pre className="meeting-brief">{insight?.meeting_brief ?? 'Preparing a summary from computed facts…'}</pre>
+            <p className="field-note">Computed from recorded facts. Recorded position is not a bank balance.</p>
+          </article>
+
+          <article className="panel assistant-card">
+            <div className="panel-heading"><div><p className="eyebrow">COMPUTED FACTS ONLY</p><h2>Ask ChamaLedger</h2></div></div>
+            <p className="analytics-subtitle">Answers use the ledger and computed analytics only; questions not covered by those facts are identified. Maximum 500 characters, 8 questions per minute.</p>
+            <form className="ask-form" onSubmit={(event) => void askChama(event)}>
+              <label htmlFor="chama-question">Your question</label>
+              <textarea id="chama-question" rows={3} maxLength={500} value={askQuestion} onChange={(event) => setAskQuestion(event.target.value)} placeholder="What changed in collections this month?" />
+              <div className="ask-submit"><small>{askQuestion.length}/500</small><button className="primary-button" type="submit" disabled={askLoading || !askQuestion.trim()}>{askLoading ? 'THINKING…' : 'ASK'}</button></div>
+            </form>
+            {askError && <p className="insight-error" role="alert">{askError}</p>}
+            {askAnswer && <div className={`ask-answer ${askAnswer.covered ? '' : 'not-covered'}`} role="status">
+              <p>{askAnswer.answer}</p>
+              {askAnswer.ai_unavailable && <small>Groq is unavailable; no unsupported answer was generated.</small>}
+            </div>}
+          </article>
+
+          <article className="panel assistant-card reminders-card">
+            <div className="panel-heading"><div><p className="eyebrow">TREASURER-SENT ONLY</p><h2>Payment reminders</h2></div></div>
+            <div className="reminder-preferences">
+              <label>Language<select value={reminderLanguage} onChange={(event) => {
+                const language = event.target.value as 'en' | 'sw';
+                setReminderLanguage(language);
+                setReminderTexts({});
+                void loadReminders(language, reminderTone);
+              }}><option value="en">English</option><option value="sw">Kiswahili</option></select></label>
+              <label>Tone<select value={reminderTone} onChange={(event) => {
+                const tone = event.target.value as 'friendly' | 'firm';
+                setReminderTone(tone);
+                setReminderTexts({});
+                void loadReminders(reminderLanguage, tone);
+              }}><option value="friendly">Friendly</option><option value="firm">Firm</option></select></label>
+            </div>
+            <p className="field-note">These are drafts only. Review and send each message yourself; ChamaLedger never sends reminders.</p>
+            {reminderError && <p className="insight-error" role="alert">{reminderError}</p>}
+            {!reminders.length && <p className="empty-copy">No members currently have an outstanding contribution balance.</p>}
+            <div className="reminder-list">
+              {reminders.map((reminder) => {
+                const draft = reminderTexts[reminder.member_id] ?? reminder.draft;
+                const url = whatsAppUrl(reminder.phone, draft);
+                return <section className="reminder-item" key={reminder.member_id}>
+                  <div className="reminder-heading"><div><strong>{reminder.member_name}</strong><small>{reminder.amount_text} · {reminder.months.join(', ')}</small></div></div>
+                  <label className="sr-only" htmlFor={`reminder-${reminder.member_id}`}>Edit reminder for {reminder.member_name}</label>
+                  <textarea id={`reminder-${reminder.member_id}`} rows={4} readOnly={!editingReminders[reminder.member_id]} value={draft} onChange={(event) => setReminderTexts((current) => ({ ...current, [reminder.member_id]: event.target.value }))} />
+                  <div className="reminder-actions">
+                    <button className="secondary-button" type="button" onClick={() => setEditingReminders((current) => ({ ...current, [reminder.member_id]: !current[reminder.member_id] }))}>{editingReminders[reminder.member_id] ? 'Done' : 'Edit'}</button>
+                    <button className="secondary-button" type="button" disabled={reminderBusyId === reminder.member_id} onClick={() => void rewordReminder(reminder)}>{reminderBusyId === reminder.member_id ? 'Rewording…' : 'Reword with Groq'}</button>
+                    <button className="secondary-button" type="button" onClick={() => void copyText(draft, 'Reminder')}>Copy</button>
+                    {url ? <a className="secondary-button" href={url} target="_blank" rel="noreferrer">Open in WhatsApp</a> : <button className="secondary-button" type="button" disabled>Phone unavailable</button>}
+                  </div>
+                </section>;
+              })}
+            </div>
+          </article>
+        </section>
       </>}
 
       {tab === 'ACCOUNTING' && <>
