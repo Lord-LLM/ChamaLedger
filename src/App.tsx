@@ -166,7 +166,7 @@ function monthsSince(joinedDate: string, entries: LedgerEntry[]) {
 }
 
 function statusClass(status: string) {
-  return status === 'Up to date' ? 'status-up' : status === 'Loan overdue' ? 'status-loan' : 'status-behind';
+  return status === 'Up to date' ? 'status-up' : status === 'Loan outstanding' ? 'status-loan' : 'status-behind';
 }
 
 function App() {
@@ -450,7 +450,7 @@ function App() {
             </aside>
           </section>
           <section className="landing-problems" aria-label="What ChamaLedger solves">
-            <article><span>01</span><h2>Unclear payment status</h2><p>See member balances, months behind and overdue loan amounts in one view.</p></article>
+            <article><span>01</span><h2>Unclear payment status</h2><p>See member balances, months behind and outstanding loan amounts in one view.</p></article>
             <article><span>02</span><h2>Evidence without guesswork</h2><p>Review imported messages and let the treasurer decide what becomes a saved record.</p></article>
             <article><span>03</span><h2>A readable follow-up list</h2><p>Use needs-attention and member history views to act on the biggest gaps first.</p></article>
           </section>
@@ -617,7 +617,7 @@ function App() {
           {selectedMember && <button type="button" className="secondary-button" onClick={() => setSelectedMemberId('')}>← Back to ledger</button>}
         </section>
         {selectedMember ? <MemberHistory member={selectedMember} entries={memberEntries} months={memberMonths} evidenceById={evidenceById} rules={state?.rules ?? { monthly_contribution: 2000, due_day: 5, grace_days: 5, fine_amount: 500 }} onEdit={(id) => { setAccountSection('Edit records'); setTab('ACCOUNTING'); setTimeout(() => document.getElementById(`edit-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50); }} /> : <>
-          <div className="ledger-toolbar"><label className="search-field">Search members<input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Name or phone" /></label><div className="filter-chips" aria-label="Member status filter">{['All', 'Behind', 'Up to date', 'Loan overdue'].map((filter) => <button type="button" key={filter} className={statusFilter === filter ? 'active' : ''} onClick={() => setStatusFilter(filter)}>{filter}</button>)}</div></div>
+          <div className="ledger-toolbar"><label className="search-field">Search members<input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Name or phone" /></label><div className="filter-chips" aria-label="Member status filter">{['All', 'Behind', 'Up to date', 'Loan outstanding'].map((filter) => <button type="button" key={filter} className={statusFilter === filter ? 'active' : ''} onClick={() => setStatusFilter(filter)}>{filter}</button>)}</div></div>
           <section className="ledger-table-wrap" aria-label="Member ledger">
             <table className="ledger-table"><thead><tr>{([
               ['name', 'Name'], ['total_contributed', 'Total contributed'], ['amount_owed', 'Amount owed'], ['months_behind', 'Months behind'], ['loan_balance', 'Loan balance'], ['last_payment_date', 'Last payment date'], ['verified_percent', '% verified'], ['status', 'Status'],
@@ -638,7 +638,7 @@ function App() {
         <div className="guide-backdrop" role="dialog" aria-modal="true" aria-label="ChamaLedger navigation guide">
           <section className="guide-card">
             <div className="guide-progress"><span>QUICK START</span><span>{guideStep + 1} of 3</span></div>
-            {guideStep === 0 && <><span className="guide-number">01</span><h2>Start with the Dashboard</h2><p>Check collections, amounts owed, overdue loans and the members who need attention.</p><button className="primary-button guide-action" type="button" onClick={() => { setTab('DASHBOARD'); setGuideStep(1); }}>NEXT: ACCOUNTING</button></>}
+            {guideStep === 0 && <><span className="guide-number">01</span><h2>Start with the Dashboard</h2><p>Check collections, amounts owed, outstanding loans and the members who need attention.</p><button className="primary-button guide-action" type="button" onClick={() => { setTab('DASHBOARD'); setGuideStep(1); }}>NEXT: ACCOUNTING</button></>}
             {guideStep === 1 && <><span className="guide-number">02</span><h2>Review evidence in Accounting</h2><p>Import M-Pesa or WhatsApp evidence. You decide the member, amount and type before saving.</p><button className="primary-button guide-action" type="button" onClick={() => { setTab('ACCOUNTING'); setAccountSection('Inbox'); setGuideStep(2); }}>NEXT: LEDGER</button></>}
             {guideStep === 2 && <><span className="guide-number">03</span><h2>Inspect the Ledger</h2><p>Search members, open their history, review evidence and jump to Accounting for edits or voids.</p><button className="primary-button guide-action" type="button" onClick={() => { localStorage.setItem('chama-guide-seen', 'true'); setShowGuide(false); setTab('LEDGER'); }}>FINISH GUIDE</button></>}
             <button className="guide-skip" type="button" onClick={() => { localStorage.setItem('chama-guide-seen', 'true'); setShowGuide(false); }}>Skip guide</button>
@@ -667,7 +667,7 @@ function MemberHistory({ member, entries, months, evidenceById, rules, onEdit }:
   return <aside className="history-panel" aria-label={`${member.name} history`}>
     <header className="history-header"><div><p className="eyebrow">MEMBER HISTORY</p><h2>{member.name}</h2><p>{member.phone || 'No phone'} · Joined {shortDate(member.joined_date)}</p></div><span className={`status-chip ${statusClass(member.status)}`}>{member.status}</span></header>
     <div className="history-stats"><Kpi label="Total contributed" value={kes(member.total_contributed)} detail={`${member.verified_count} of ${member.payment_count} payments verified by M-Pesa`} /><Kpi label="Amount owed" value={kes(member.amount_owed)} detail={`${member.months_behind} months behind`} /><Kpi label="Loan balance" value={kes(member.loan_balance)} detail={`${member.verified_percent}% verified by M-Pesa`} /></div>
-    <section className="tier-note"><strong>{member.status === 'Up to date' ? 'Consistent contributor' : member.status === 'Loan overdue' ? 'Loan overdue' : 'Needs follow-up'}</strong><p>{member.status === 'Up to date' ? 'Recorded contributions cover the expected amount to date.' : `${member.name.split(' ')[0]} has ${member.months_behind} contribution months outstanding based on saved ledger records.`}</p></section>
+    <section className="tier-note"><strong>{member.status === 'Up to date' ? 'Consistent contributor' : member.status === 'Loan outstanding' ? 'Loan outstanding' : 'Needs follow-up'}</strong><p>{member.status === 'Up to date' ? 'Recorded contributions cover the expected amount to date.' : `${member.name.split(' ')[0]} has ${member.months_behind} contribution months outstanding based on saved ledger records.`}</p></section>
     <div className="history-months">
       {months.map((month) => {
         const monthEntries = groupedEntries(month);
@@ -693,7 +693,7 @@ function MemberHistory({ member, entries, months, evidenceById, rules, onEdit }:
       })}
       {!months.length && <div className="empty-state">No saved ledger history for this member.</div>}
     </div>
-    <details className="track-record" open={historyOpen} onToggle={(event) => setHistoryOpen((event.currentTarget as HTMLDetailsElement).open)}><summary>Track record</summary><p>{member.verified_count} of {member.payment_count} payments verified by M-Pesa.</p><p>{member.status === 'Up to date' ? 'Recorded payments are current against the contribution schedule.' : member.status === 'Loan overdue' ? 'A loan balance remains outstanding in saved records.' : 'Some expected contribution months are not covered by saved ledger entries.'}</p></details>
+    <details className="track-record" open={historyOpen} onToggle={(event) => setHistoryOpen((event.currentTarget as HTMLDetailsElement).open)}><summary>Track record</summary><p>{member.verified_count} of {member.payment_count} payments verified by M-Pesa.</p><p>{member.status === 'Up to date' ? 'Recorded payments are current against the contribution schedule.' : member.status === 'Loan outstanding' ? 'A loan balance remains outstanding in saved records.' : 'Some expected contribution months are not covered by saved ledger entries.'}</p></details>
   </aside>;
 }
 

@@ -15,6 +15,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 from zoneinfo import ZoneInfo
 
+from backend.analytics import build_analytics
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
@@ -944,7 +945,7 @@ def member_stats() -> list[dict[str, object]]:
             "payment_count": len(contributions),
             "verified_percent": round(100 * verified_count / len(contributions)) if contributions else 0,
             "lateness_growing": lateness_growing,
-            "status": "Loan overdue" if loans_given > repayments else ("Behind" if amount_behind > 0 else "Up to date"),
+            "status": "Loan outstanding" if loans_given > repayments else ("Behind" if amount_behind > 0 else "Up to date"),
         })
     return output
 
@@ -1191,6 +1192,18 @@ def get_member_ledger() -> list[dict[str, object]]:
 @app.get("/api/dashboard")
 def get_dashboard(period: Literal["month", "all"] = "month") -> dict[str, object]:
     return dashboard_data(period)
+
+
+@app.get("/api/analytics")
+def get_analytics() -> dict[str, object]:
+    return build_analytics(
+        all_ledger_entries(),
+        all_members(),
+        current_rules(),
+        all_inbox_items(),
+        inbox_evidence(),
+        today_nairobi(),
+    )
 
 
 @app.get("/api/insight")

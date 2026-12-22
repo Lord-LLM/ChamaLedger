@@ -39,7 +39,14 @@ class DomainTests(unittest.TestCase):
             ],
             [
                 {"id": "m1", "name": "Amina Wanjiku", "amount_owed": 500, "months_behind": 1},
-                {"id": "m2", "name": "Brian Otieno", "amount_owed": 0, "months_behind": 0},
+                {
+                    "id": "m2",
+                    "name": "Brian Otieno",
+                    "amount_owed": 0,
+                    "months_behind": 0,
+                    "loan_balance": 400,
+                    "status": "Loan outstanding",
+                },
             ],
             monthly_contribution=1000,
         )
@@ -47,6 +54,8 @@ class DomainTests(unittest.TestCase):
         self.assertEqual(facts["top_owing_members"][0]["member"], "Amina")
         self.assertEqual(facts["verified_entries"], 1)
         self.assertEqual(facts["total_entries"], 2)
+        self.assertEqual(facts["loans_outstanding_kes"], 400)
+        self.assertNotIn("loans_overdue_kes", facts)
 
     def test_insight_discards_unsupported_numbers(self):
         reply = {
@@ -166,6 +175,19 @@ class ApiWorkflowTests(unittest.TestCase):
         self.assertEqual(second_summary["unreviewed_count"], 6)
         self.assertTrue(any(entry["type"] == "Loan given" for entry in entries))
         self.assertTrue(any(entry["type"] == "Fine" for entry in entries))
+        statuses = {member["status"] for member in main.member_stats()}
+        self.assertIn("Loan outstanding", statuses)
+        self.assertNotIn("Loan overdue", statuses)
+
+    def test_analytics_endpoint_returns_derived_results(self):
+        response = self.client.get("/api/analytics")
+        self.assertEqual(response.status_code, 200, response.text)
+        analytics = response.json()
+        self.assertIn("health_score", analytics)
+        self.assertEqual(len(analytics["trend"]), 6)
+        self.assertIn("recorded_position_kes", analytics["cash_position"])
+        self.assertIn("whatsapp_claims_without_mpesa_count", analytics["reconciliation"])
+        self.assertIn("grace_period_end", analytics["upcoming"])
 
     def test_duplicate_mpesa_code_is_rejected(self):
         message = (
@@ -200,6 +222,16 @@ class ApiWorkflowTests(unittest.TestCase):
                     response = self.client.get("/api/insight?refresh=true")
                 self.assertEqual(response.status_code, 200, response.text)
                 self.assertEqual(response.json()["ai_error"], expected)
+
+    def test_analytics_endpoint_returns_derived_results(self):
+        response = self.client.get("/api/analytics")
+        self.assertEqual(response.status_code, 200, response.text)
+        analytics = response.json()
+        self.assertIn("health_score", analytics)
+        self.assertEqual(len(analytics["trend"]), 6)
+        self.assertIn("recorded_position_kes", analytics["cash_position"])
+        self.assertIn("whatsapp_claims_without_mpesa_count", analytics["reconciliation"])
+        self.assertIn("grace_period_end", analytics["upcoming"])
 
     def test_exact_message_without_code_is_also_rejected(self):
         message = "Payment received, but the confirmation code is missing."

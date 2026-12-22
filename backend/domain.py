@@ -81,10 +81,10 @@ def build_insight_facts(
         "top_owing_members": owing,
         "verified_entries": sum(bool(entry.get("verified_by_mpesa")) for entry in contributions),
         "total_entries": len(contributions),
-        "loans_overdue_kes": sum(
+        "loans_outstanding_kes": sum(
             float(member.get("loan_balance", 0))
             for member in members
-            if member.get("status") == "Loan overdue"
+            if member.get("status") == "Loan outstanding"
         ),
         "members_with_growing_lateness": [
             str(member.get("name", member.get("id", "member"))).split()[0]
