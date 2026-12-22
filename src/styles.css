@@ -286,6 +286,102 @@ textarea { margin-top: 2px; }
 .insight-source { display: inline-flex; align-items: center; min-height: 22px; margin-bottom: 10px; padding: 0 8px; border-radius: 999px; color: var(--text-muted); background: var(--surface-2); font-size: 9px; font-weight: 900; letter-spacing: .08em; }
 .insight-source.ai { color: #b6efe2; background: rgba(16,132,116,.24); }
 .insight-error { margin: 10px 0 0; color: #f4d57d; font-size: 10px; }
+.analytics-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; margin-top: 16px; }
+.analytics-card { min-width: 0; padding: 20px; }
+.analytics-card .panel-heading { align-items: center; margin-bottom: 14px; }
+.analytics-card .panel-heading .eyebrow { margin-bottom: 6px; }
+.analytics-card .text-button { flex: 0 0 auto; font-size: 11px; }
+.analytics-total { margin: 0; font-size: clamp(24px, 4vw, 32px); font-weight: 900; line-height: 1.2; }
+.analytics-total span { color: var(--text-muted); font-size: 16px; font-weight: 600; }
+.analytics-subtitle { margin: 7px 0 14px; color: var(--text-muted); font-size: 11px; line-height: 1.5; }
+.health-score { display: flex; align-items: baseline; gap: 7px; margin: 2px 0 16px; }
+.health-score strong { color: var(--accent); font-size: 42px; line-height: 1; }
+.health-score span { color: var(--text-muted); font-size: 13px; }
+.score-parts { display: grid; gap: 0; }
+.score-parts > div { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 37px; border-top: 1px solid var(--border); font-size: 11px; }
+.score-parts span { color: var(--text-muted); }
+.score-parts strong { text-align: right; white-space: nowrap; }
+.forecast-members { max-height: 220px; overflow-y: auto; }
+.analytics-row { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 12px; min-height: 36px; padding: 7px 0; border: 0; border-top: 1px solid var(--border); color: var(--text); background: transparent; text-align: left; cursor: pointer; font-size: 11px; }
+.analytics-row:hover span, .analytics-row:hover strong { color: var(--accent); }
+.analytics-row span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.analytics-row strong { flex: 0 0 auto; text-align: right; }
+.analytics-row small { color: var(--text-muted); font-size: 9px; font-weight: 500; }
+.trend-wrap { width: 100%; }
+.trend-chart { display: block; width: 100%; height: auto; overflow: visible; }
+.trend-axis { stroke: var(--border); stroke-width: 1; }
+.trend-line { fill: none; stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+.trend-expected { stroke: var(--warning); }
+.trend-collected { stroke: var(--success); }
+.trend-point { stroke: var(--surface); stroke-width: 1.5; }
+.trend-expected-point { fill: var(--warning); }
+.trend-collected-point { fill: var(--success); }
+.trend-month { fill: var(--text-muted); font: 10px "Nunito Sans", "Segoe UI", sans-serif; }
+.trend-legend { display: flex; justify-content: center; gap: 20px; margin-top: 2px; color: var(--text-muted); font-size: 10px; }
+.trend-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.trend-key { width: 8px; height: 8px; border-radius: 50%; }
+.trend-key.expected { background: var(--warning); }
+.trend-key.collected { background: var(--success); }
+.trend-values { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; margin-top: 11px; }
+.trend-values div { display: grid; gap: 4px; min-width: 0; text-align: center; }
+.trend-values span { color: var(--text-muted); font-size: 9px; }
+.trend-values strong { overflow: hidden; text-overflow: ellipsis; font-size: 9px; }
+.pattern-groups { display: grid; gap: 12px; }
+.pattern-group h3 { margin: 0 0 5px; color: var(--accent); font-size: 10px; letter-spacing: .04em; }
+.pattern-group .empty-copy { margin: 6px 0 0; font-size: 11px; }
+.reconciliation-parts { margin-bottom: 10px; }
+.upcoming-dates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.upcoming-dates > div { display: grid; gap: 6px; min-width: 0; padding: 12px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); }
+.upcoming-dates span, .upcoming-dates small { color: var(--text-muted); font-size: 10px; }
+.upcoming-dates strong { font-size: 13px; }
+.analytics-loading, .analytics-error { margin-top: 16px; }
+.analytics-loading { color: var(--text-muted); font-size: 13px; }
+.analytics-error { color: #f4d57d; font-size: 12px; }
+.weekly-brief { margin-top: 16px; padding-top: 13px; border-top: 1px solid var(--border); }
+.weekly-brief h3 { margin: 0 0 9px; color: var(--accent); font-size: 11px; }
+.weekly-brief p, .weekly-brief > strong { color: var(--text-muted); font-size: 11px; line-height: 1.5; }
+.weekly-brief p { margin: 6px 0; }
+.weekly-brief p strong { color: var(--text); }
+.weekly-brief ol { display: grid; gap: 5px; margin: 7px 0 0; padding-left: 18px; color: var(--text); font-size: 11px; line-height: 1.45; }
+.assistant-tools { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; margin-top: 16px; }
+.assistant-card { min-width: 0; padding: 20px; }
+.assistant-card .panel-heading { align-items: center; margin-bottom: 12px; }
+.assistant-card .panel-heading .eyebrow { margin-bottom: 6px; }
+.meeting-brief { max-height: 330px; overflow: auto; margin: 0; padding: 13px; border: 1px solid var(--border); border-radius: 8px; color: var(--text); background: #201d1b; font: 11px/1.6 ui-monospace, SFMono-Regular, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ask-form { display: grid; gap: 8px; }
+.ask-form label { color: var(--text-muted); font-size: 12px; }
+.ask-form textarea { min-height: 80px; margin: 0; resize: vertical; }
+.ask-submit { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.ask-submit small { color: var(--text-muted); font-size: 10px; }
+.ask-submit .primary-button { min-height: 40px; }
+.ask-answer { margin-top: 14px; padding: 12px; border-left: 3px solid var(--success); border-radius: 4px; background: var(--surface); }
+.ask-answer.not-covered { border-left-color: var(--warning); }
+.ask-answer p { margin: 0; font-size: 12px; line-height: 1.55; }
+.ask-answer small { display: block; margin-top: 7px; color: var(--text-muted); font-size: 10px; }
+.reminder-preferences { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.reminder-preferences label { display: grid; gap: 6px; color: var(--text-muted); font-size: 11px; }
+.reminders-card .field-note { line-height: 1.5; }
+.reminder-list { display: grid; gap: 12px; }
+.reminder-item { min-width: 0; padding: 13px; border: 1px solid var(--border); border-radius: 9px; background: rgba(32, 29, 27, .7); }
+.reminder-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+.reminder-heading > div { display: grid; gap: 4px; }
+.reminder-heading strong { font-size: 12px; }
+.reminder-heading small { color: var(--text-muted); font-size: 10px; line-height: 1.5; overflow-wrap: anywhere; }
+.reminder-item textarea { min-height: 80px; margin: 0; font-size: 12px; }
+.reminder-actions { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 9px; }
+.reminder-actions .secondary-button { min-height: 36px; padding: 0 11px; font-size: 10px; }
+.reminder-actions a { display: inline-flex; align-items: center; text-decoration: none; }
+.reminder-actions button:disabled { opacity: .5; cursor: not-allowed; }
+
+@media (min-width: 761px) {
+  .analytics-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+  .assistant-tools { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+  .reminders-card { grid-column: 1 / -1; }
+}
+
+@media (min-width: 1060px) {
+  .analytics-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
 
 @media (max-width: 760px) {
   .page-shell { width: min(100% - 28px, 560px); }
@@ -302,6 +398,8 @@ textarea { margin-top: 2px; }
   .view-heading { align-items: flex-start; flex-direction: column; padding: 34px 0 18px; }
   .view-heading h1 { font-size: 30px; }
   .dashboard-grid, .account-layout, .settings-grid { grid-template-columns: 1fr; }
+  .analytics-card { padding: 18px; }
+  .assistant-card { padding: 18px; }
   .kpi-card { min-height: 108px; padding: 14px; }
   .kpi-card strong { font-size: 19px; }
   .account-segment { width: 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border-radius: 9px; }
