@@ -86,6 +86,62 @@ type Dashboard = {
   members: Member[];
 };
 
+type AnalyticsPattern = {
+  member_id: string;
+  member_name: string;
+  months?: number;
+  partial_months?: number;
+  months_observed?: number;
+  previous_average_kes?: number;
+  recent_average_kes?: number;
+  latest_month?: string;
+};
+
+type Analytics = {
+  forecast: {
+    forecast_kes: number;
+    target_kes: number;
+    collected_so_far_kes: number;
+    forecast_percent_of_target: number;
+    members: { member_id: string; member_name: string; forecast_kes: number; target_kes: number }[];
+  };
+  health_score: {
+    score: number;
+    collection_rate_percent: number;
+    verified_contribution_share_percent: number;
+    on_time_payment_rate_percent: number;
+  };
+  member_patterns: {
+    on_time_streaks: AnalyticsPattern[];
+    consistently_partial_payers: AnalyticsPattern[];
+    slipping: AnalyticsPattern[];
+    recovered: AnalyticsPattern[];
+  };
+  cash_position: {
+    recorded_position_kes: number;
+    loans_outstanding_kes: number;
+    loans_outstanding_share_percent: number | null;
+    contributions_kes: number;
+    loan_repayments_kes: number;
+    fines_kes: number;
+    loans_given_kes: number;
+  };
+  trend: { month: string; expected_kes: number; collected_kes: number }[];
+  reconciliation: {
+    unreviewed_inbox_items: number;
+    unverified_entries: number;
+    whatsapp_claims_without_mpesa: { item_id: string; member_id: string; member_name: string }[];
+    whatsapp_claims_without_mpesa_count: number;
+  };
+  upcoming: {
+    cycle_month: string;
+    next_due_date: string;
+    grace_period_end: string;
+    days_until_due: number;
+    days_until_grace_end: number;
+  };
+};
+
 type Insight = {
   headline: string;
   insights: { text: string; severity: 'info' | 'watch' | 'urgent' }[];
@@ -152,6 +208,37 @@ function monthLabel(value: string) {
   }).format(parsed);
 }
 
+function shortMonth(value: string) {
+  return new Intl.DateTimeFormat('en-KE', { month: 'short' }).format(new Date(`${value}-01T00:00:00`));
+}
+
+function TrendChart({ trend }: { trend: Analytics['trend'] }) {
+  const maxValue = Math.max(1, ...trend.flatMap((item) => [item.expected_kes, item.collected_kes]));
+  const points = trend.map((item, index) => ({
+    ...item,
+    x: trend.length > 1 ? 28 + index * (304 / (trend.length - 1)) : 180,
+    expectedY: 118 - item.expected_kes / maxValue * 94,
+    collectedY: 118 - item.collected_kes / maxValue * 94,
+  }));
+  const expectedPoints = points.map((point) => `${point.x},${point.expectedY}`).join(' ');
+  const collectedPoints = points.map((point) => `${point.x},${point.collectedY}`).join(' ');
+  return (
+    <div className="trend-wrap">
+      <svg className="trend-chart" viewBox="0 0 360 156" role="img" aria-label="Six-month trend comparing expected and collected contributions">
+        <line x1="20" y1="118" x2="340" y2="118" className="trend-axis" />
+        <polyline points={expectedPoints} className="trend-line trend-expected" />
+        <polyline points={collectedPoints} className="trend-line trend-collected" />
+        {points.map((point) => <g key={point.month}>
+          <circle cx={point.x} cy={point.expectedY} r="3" className="trend-point trend-expected-point" />
+          <circle cx={point.x} cy={point.collectedY} r="3" className="trend-point trend-collected-point" />
+          <text x={point.x} y="142" textAnchor="middle" className="trend-month">{shortMonth(point.month)}</text>
+        </g>)}
+      </svg>
+      <div className="trend-legend"><span><i className="trend-key expected" />Expected</span><span><i className="trend-key collected" />Collected</span></div>
+    </div>
+  );
+}
+
 function monthsSince(joinedDate: string, entries: LedgerEntry[]) {
   const first = joinedDate.slice(0, 7);
   const last = new Date().toISOString().slice(0, 7);
@@ -174,8 +261,13 @@ function App() {
   const [accountSection, setAccountSection] = useState('Inbox');
   const [state, setState] = useState<AppState | null>(null);
   const [dashboard, setDashboard] = useState<Dashboard | null>(null);
+  const [analytics, setAnalytics] = useState<Analytics | null>(null);
+  const [analyticsLoading, setAnalyticsLoading] = useState(true);
+  const [analyticsError, setAnalyticsError] = useState('');
   const [period, setPeriod] = useState<'month' | 'all'>('month');
   const [insight, setInsight] = useState<Insight | null>(null);
+  const [insightLoading, setInsightLoading] = useState(false);
+  const [insightError, setInsightError] = useState('');
   const [selectedMemberId, setSelectedMemberId] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -233,20 +325,39 @@ function App() {
   }
 
   async function loadDashboard(selectedPeriod = period) {
-    const values = await Promise.all([
-      api<Dashboard>(`/api/dashboard?period=${selectedPeriod}`),
-      api<Insight>('/api/insight'),
-    ]);
-    setDashboard(values[0]);
-    setInsight(values[1]);
+    setDashboard(await api<Dashboard>(`/api/dashboard?period=${selectedPeriod}`));
   }
 
-  async function refreshAll(refreshInsight = false) {
-    setError('');
+  async function loadAnalytics() {
+    setAnalyticsLoading(true);
+    setAnalyticsError('');
     try {
-      await loadState();
-      await loadDashboard(period);
-      if (refreshInsight) setInsight(await api<Insight>('/api/insight?refresh=true'));
+      setAnalytics(await api<Analytics>('/api/analytics'));
+    } catch (requestError) {
+      setAnalyticsError(requestError instanceof Error ? requestError.message : 'Unable to load analytics.');
+    } finally {
+      setAnalyticsLoading(false);
+    }
+  }
+
+  async function loadInsight(refresh = false) {
+    setInsightLoading(true);
+    setInsightError('');
+    try {
+      setInsight(await api<Insight>(`/api/insight${refresh ? '?refresh=true' : ''}`));
+    } catch (requestError) {
+      setInsightError(requestError instanceof Error ? requestError.message : 'Unable to load the treasurer insight.');
+    } finally {
+      setInsightLoading(false);
+    }
+  }
+
+  async function refreshAll() {
+    setError('');
+    void loadAnalytics();
+    void loadInsight();
+    try {
+      await Promise.all([loadState(), loadDashboard(period)]);
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : 'Unable to load ChamaLedger data.');
     }
@@ -382,6 +493,11 @@ function App() {
     setTab('LEDGER');
   }
 
+  function openAccounting(section: string) {
+    setAccountSection(section);
+    setTab('ACCOUNTING');
+  }
+
   const members = state?.members ?? [];
   const entries = state?.ledger ?? [];
   const evidenceById = useMemo(() => new Map((state?.evidence ?? []).map((item) => [item.id, item])), [state]);
@@ -422,6 +538,12 @@ function App() {
   }) : [];
 
   const tabs = ['DASHBOARD', 'ACCOUNTING', 'LEDGER'];
+  const patternGroups = analytics ? [
+    { title: 'Paid on time', items: analytics.member_patterns.on_time_streaks, detail: (item: AnalyticsPattern) => `${item.months ?? 0} month streak` },
+    { title: 'Consistently partial', items: analytics.member_patterns.consistently_partial_payers, detail: (item: AnalyticsPattern) => `${item.partial_months ?? 0} partial months` },
+    { title: 'Slipping', items: analytics.member_patterns.slipping, detail: (item: AnalyticsPattern) => `${kes(item.previous_average_kes)} → ${kes(item.recent_average_kes)} average` },
+    { title: 'Recovered', items: analytics.member_patterns.recovered, detail: (item: AnalyticsPattern) => `Full payment in ${monthLabel(item.latest_month ?? '')}` },
+  ] : [];
 
   return (
     <>
@@ -514,7 +636,7 @@ function App() {
             </div> : <p className="empty-copy">No member balances need follow-up.</p>}
           </article>
           <article className="panel insight-panel">
-            <div className="panel-heading"><div><p className="eyebrow">TREASURER NOTES</p><h2>Collection insight</h2></div><button className="quiet-button" type="button" onClick={() => void refreshAll(true)} disabled={busy}>↻ <span>Refresh insight</span></button></div>
+            <div className="panel-heading"><div><p className="eyebrow">TREASURER NOTES</p><h2>Collection insight</h2></div><button className="quiet-button" type="button" onClick={() => void loadInsight(true)} disabled={insightLoading}>↻ <span>Refresh insight</span></button></div>
             {insight ? <>
               <span className={`insight-source ${insight.ai_source === 'groq' ? 'ai' : ''}`}>{insight.ai_source === 'groq' ? `GROQ · ${insight.ai_model || 'AI model'}` : 'BASIC RULES'}</span>
               <p className="insight-headline">{insight.headline}</p>
@@ -522,9 +644,82 @@ function App() {
               {insight.suggested_actions.length > 0 && <ul className="action-list">{insight.suggested_actions.map((item) => <li key={item}>{item}</li>)}</ul>}
               {insight.ai_error && <p className="insight-error">Why the basic fallback is active: {insight.ai_error}</p>}
               <p className="insight-disclaimer">{insight.ai_unavailable && <span className="fallback-tag">AI unavailable, using basic rules</span>} {insight.disclaimer}</p>
-            </> : <p className="empty-copy">Loading insight…</p>}
+            </> : <p className="empty-copy">{insightLoading ? 'Loading insight…' : 'No insight available.'}</p>}
+            {insightError && <p className="insight-error" role="status">{insightError}</p>}
           </article>
         </section>
+        {analyticsError && <p className="analytics-error" role="status">Analytics unavailable: {analyticsError}</p>}
+        {!analytics && analyticsLoading && <div className="panel analytics-loading" role="status">Loading analytics…</div>}
+        {analytics && <section className="analytics-grid" aria-label="Chama analytics">
+          <article className="panel analytics-card">
+            <div className="panel-heading"><div><p className="eyebrow">GROUP HEALTH</p><h2>Health score</h2></div><button className="text-button" type="button" onClick={() => setTab('LEDGER')}>View ledger</button></div>
+            <div className="health-score"><strong>{analytics.health_score.score}</strong><span>/ 100</span></div>
+            <div className="score-parts">
+              <div><span>Collection rate</span><strong>{analytics.health_score.collection_rate_percent}%</strong></div>
+              <div><span>Verified by M-Pesa</span><strong>{analytics.health_score.verified_contribution_share_percent}%</strong></div>
+              <div><span>Paid on time</span><strong>{analytics.health_score.on_time_payment_rate_percent}%</strong></div>
+            </div>
+          </article>
+
+          <article className="panel analytics-card">
+            <div className="panel-heading"><div><p className="eyebrow">MONTH-END FORECAST</p><h2>Expected collection</h2></div><button className="text-button" type="button" onClick={() => setTab('LEDGER')}>Open ledger</button></div>
+            <p className="analytics-total">{kes(analytics.forecast.forecast_kes)} <span>/ {kes(analytics.forecast.target_kes)}</span></p>
+            <p className="analytics-subtitle">{analytics.forecast.forecast_percent_of_target}% of target · {kes(analytics.forecast.collected_so_far_kes)} collected so far</p>
+            <div className="forecast-members" aria-label="Per-member forecast based on the last six months">
+              {analytics.forecast.members.map((member) => <button type="button" className="analytics-row" key={member.member_id} onClick={() => openMember(member.member_id)}>
+                <span>{member.member_name}</span><strong>{kes(member.forecast_kes)} <small>of {kes(member.target_kes)}</small></strong>
+              </button>)}
+            </div>
+          </article>
+
+          <article className="panel analytics-card">
+            <div className="panel-heading"><div><p className="eyebrow">CASH POSITION</p><h2>Recorded position</h2></div><button className="text-button" type="button" onClick={() => openAccounting('Edit records')}>Review records</button></div>
+            <p className="analytics-total">{kes(analytics.cash_position.recorded_position_kes)}</p>
+            <p className="analytics-subtitle">Contributions + repayments + fines − loans given. This is not a bank balance.</p>
+            <div className="score-parts">
+              <div><span>Loans outstanding</span><strong>{kes(analytics.cash_position.loans_outstanding_kes)}</strong></div>
+              <div><span>Share of recorded position</span><strong>{analytics.cash_position.loans_outstanding_share_percent == null ? '—' : `${analytics.cash_position.loans_outstanding_share_percent}%`}</strong></div>
+            </div>
+          </article>
+
+          <article className="panel analytics-card">
+            <div className="panel-heading"><div><p className="eyebrow">SIX-MONTH TREND</p><h2>Expected vs collected</h2></div><button className="text-button" type="button" onClick={() => setTab('LEDGER')}>View ledger</button></div>
+            <TrendChart trend={analytics.trend} />
+            <div className="trend-values">{analytics.trend.map((item) => <div key={item.month}><span>{shortMonth(item.month)}</span><strong>{kes(item.collected_kes)}</strong></div>)}</div>
+          </article>
+
+          <article className="panel analytics-card">
+            <div className="panel-heading"><div><p className="eyebrow">MEMBER PATTERNS</p><h2>Who needs attention?</h2></div><button className="text-button" type="button" onClick={() => setTab('LEDGER')}>All members</button></div>
+            <div className="pattern-groups">
+              {patternGroups.map((group) => <div className="pattern-group" key={group.title}>
+                <h3>{group.title}</h3>
+                {group.items.length ? group.items.map((item) => <button type="button" className="analytics-row" key={item.member_id} onClick={() => openMember(item.member_id)}>
+                  <span>{item.member_name}</span><strong>{group.detail(item)}</strong>
+                </button>) : <p className="empty-copy">None identified.</p>}
+              </div>)}
+            </div>
+          </article>
+
+          <article className="panel analytics-card">
+            <div className="panel-heading"><div><p className="eyebrow">RECONCILIATION</p><h2>Items to review</h2></div><button className="text-button" type="button" onClick={() => openAccounting('Inbox')}>Open inbox</button></div>
+            <div className="score-parts reconciliation-parts">
+              <div><span>Unreviewed inbox items</span><strong>{analytics.reconciliation.unreviewed_inbox_items}</strong></div>
+              <div><span>Unverified ledger entries</span><strong>{analytics.reconciliation.unverified_entries}</strong></div>
+              <div><span>WhatsApp claims without matching M-Pesa</span><strong>{analytics.reconciliation.whatsapp_claims_without_mpesa_count}</strong></div>
+            </div>
+            {analytics.reconciliation.whatsapp_claims_without_mpesa.map((claim) => <button type="button" className="analytics-row" key={claim.item_id} onClick={() => openAccounting('Inbox')}>
+              <span>{claim.member_name}</span><strong>Review claim</strong>
+            </button>)}
+          </article>
+
+          <article className="panel analytics-card">
+            <div className="panel-heading"><div><p className="eyebrow">UPCOMING</p><h2>Contribution dates</h2></div><button className="text-button" type="button" onClick={() => openAccounting('Members and rules')}>View rules</button></div>
+            <div className="upcoming-dates">
+              <div><span>Next due date</span><strong>{shortDate(analytics.upcoming.next_due_date)}</strong><small>{analytics.upcoming.days_until_due} days remaining</small></div>
+              <div><span>Grace period ends</span><strong>{shortDate(analytics.upcoming.grace_period_end)}</strong><small>{analytics.upcoming.days_until_grace_end} days remaining</small></div>
+            </div>
+          </article>
+        </section>}
       </>}
 
       {tab === 'ACCOUNTING' && <>
